@@ -303,6 +303,41 @@ function convexStore(env) {
   };
 }
 
+// Disabled outside the explicitly enabled recovery window. Uses the existing private bridge credential.
+async function recoverStore(request, env) {
+  if (env.STORE_RECOVERY_ENABLED !== '1' || !env.STORE_BRIDGE_SECRET ||
+      request.headers.get('Authorization') !== 'Bearer ' + env.STORE_BRIDGE_SECRET) return json({error:'not_found'},404);
+  if (!['GET','POST'].includes(request.method)) return json({error:'method'},405);
+  if (request.method === 'POST') {
+    if (Number(request.headers.get('content-length')) > 32_000_000) return json({error:'limit'},413);
+    const reader = request.body?.getReader();
+    if (!reader) return json({error:'invalid'},400);
+    let body = '', count = 0;
+    const decoder = new TextDecoder();
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      count += value.byteLength;
+      if (count > 32_000_000) { await reader.cancel(); return json({error:'limit'},413); }
+      body += decoder.decode(value,{stream:true});
+    }
+    body += decoder.decode();
+    let snapshot;
+    try { snapshot = JSON.parse(body); } catch { return json({error:'invalid'},400); }
+    if (!Number.isSafeInteger(snapshot?.revision) || snapshot.revision < 0 ||
+        !validContent(snapshot.draft) || !validContent(snapshot.live)) return json({error:'invalid'},400);
+    const current = await env.BUCKET.get(stateKey);
+    if (current && (await current.json()).revision > snapshot.revision) return json({error:'newer_data'},409);
+    await env.BUCKET.put(stateKey,body);
+  }
+  const stored = await env.BUCKET.get(stateKey);
+  if (!stored) return json({error:'missing'},404);
+  const body = await stored.text();
+  const state = JSON.parse(body);
+  const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body))));
+  return json({revision:state.revision,products:state.live.products.length,digest});
+}
+
 async function migrateStore(env, target) {
   const bucket = env.BUCKET;
   const state = await bucket.get(stateKey);
@@ -329,6 +364,7 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const convex = env.CONVEX_SITE_URL && env.STORE_BRIDGE_SECRET ? convexStore(env) : null;
     const bucket = convex && env.CONVEX_ACTIVE === '1' ? convex : env.BUCKET;
+    if (path === '/api/admin/recover-state') return recoverStore(request,env);
     if (path === '/api/admin/migrate-store') {
       if (request.method !== 'POST' || !convex || env.CONVEX_ACTIVE === '1' ||
           request.headers.get('Authorization') !== 'Bearer ' + env.STORE_BRIDGE_SECRET) return json({error:'not_found'},404);
