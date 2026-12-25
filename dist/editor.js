@@ -837,7 +837,7 @@ async function commit(action) {
     const response = await fetch('/api/admin/state', {
       method: 'PUT',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({action, revision, content: {pages, products,collections:collectionDefs}})
+      body: JSON.stringify({action, revision, scope:view === 'collections' || view.startsWith('product') ? 'catalog' : undefined, content: {pages, products,collections:collectionDefs}})
     });
     if (response.status === 409) {
       status('تعدّلت المسودة من جلسة أخرى. حدّثي الصفحة قبل الحفظ.');

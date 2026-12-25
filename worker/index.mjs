@@ -60,13 +60,15 @@ async function updateState(request, bucket, role) {
   if (!input || !['save', 'publish'].includes(input.action)) return json({error: 'invalid'}, 400);
   const {data, etag} = await getState(bucket);
   if (data.revision !== input.revision) return json({error: 'conflict'}, 409);
+  if (input.scope !== undefined && input.scope !== 'catalog') return json({error:'invalid'},400);
+  const catalogOnly = role === 'products' || input.scope === 'catalog';
   const collections = input.content?.collections ?? data.draft.collections ?? defaultCollections;
-  const content = role === 'products' ? {pages:data.draft.pages, products:input.content?.products, collections} : {...input.content,collections};
+  const content = catalogOnly ? {pages:data.draft.pages, products:input.content?.products, collections} : {...input.content,collections};
   if (!validContent(content)) return json({error: 'invalid'}, 400);
   const next = {
     revision: data.revision + 1,
     draft: content,
-    live: input.action === 'publish' ? (role === 'products' ? {pages:data.live.pages, products:content.products,collections:content.collections} : content) : data.live
+    live: input.action === 'publish' ? (catalogOnly ? {pages:data.live.pages, products:content.products,collections:content.collections} : content) : data.live
   };
   const written = await bucket.put(stateKey, JSON.stringify(next), {
     onlyIf: etag ? {etagMatches: etag} : {etagDoesNotMatch: '*'}
