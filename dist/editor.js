@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 let products;
+let collectionDefs = window.storeCollections || [{id:1,name:"فساتين سهرة",nameEn:"Evening dresses",type:"category"},{id:2,name:"فساتين يومية",nameEn:"Everyday dresses",type:"category"},{id:3,name:"أطقم رياضية",nameEn:"Sportswear sets",type:"category"},{id:4,name:"حقائب",nameEn:"Bags",type:"category"},{id:5,name:"تشكيلة الشتاء",nameEn:"Winter Collection",type:"collection"}];
 let pages;
 let revision;
 let currentSku = '';
@@ -117,17 +118,18 @@ ordersTab.textContent = 'الطلبات';
 ordersTab.hidden = true;
 userTab.before(ordersTab);
 function showView(next) {
-  if (productsOnly && !next.startsWith('product')) return;
+  if (productsOnly && !next.startsWith('product') && next !== 'collections') return;
   if (view === 'page-editor' && next !== view && !applyInspector()) return;
   view = next;
-  for (const id of ['pages','products','layout','menu-editor','page-editor','product-editor','users','orders']) $(id).hidden = id !== next;
+  for (const id of ['pages','products','layout','menu-editor','page-editor','product-editor','users','orders','collections']) $(id).hidden = id !== next;
   for (const button of document.querySelectorAll('.side [data-tab]')) {
-    if (button.dataset.tab === (['users','orders'].includes(next) ? next : next.startsWith('product') ? 'products' : next === 'menu-editor' || next === 'layout' || (next === 'page-editor' && $('page').value.startsWith('layout-')) ? 'layout' : 'pages')) button.setAttribute('aria-current','page');
+    if (button.dataset.tab === (['users','orders','collections'].includes(next) ? next : next.startsWith('product') ? 'products' : next === 'menu-editor' || next === 'layout' || (next === 'page-editor' && $('page').value.startsWith('layout-')) ? 'layout' : 'pages')) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
-  const target = {'page-editor':'page-actions','product-editor':'product-actions',products:'list-actions',layout:'layout-actions','menu-editor':'menu-actions'}[next];
+  const target = {'page-editor':'page-actions','product-editor':'product-actions',products:'list-actions',collections:'collection-list-actions',layout:'layout-actions','menu-editor':'menu-actions'}[next];
   $('actions').hidden = !target;
   if (target) $(target).append($('actions'));
+  if (next === 'collections') listCollections();
   if (next === 'users') refreshUsers();
   if (next === 'orders') loadOrders();
 }
@@ -526,7 +528,9 @@ function loadProduct(sku) {
   const item = products.find(p => p.sku === sku);
   for (const id of ['sku','name','nameEn','description','descriptionEn','price','quantity']) $(id).value = item?.[id] ?? '';
   $('sku').readOnly = Boolean(item);
-  $('category').value = item?.category ?? 1;
+  refreshCollectionOptions();
+  $('category').value = item?.category ?? 0;
+  renderProductCollections(item);
   $('temporary').checked = Boolean(item?.temporary);
   image = item?.image || '';
   $('thumb').hidden = !image;
@@ -550,7 +554,7 @@ function listProducts() {
     photo.alt = '';
     photo.loading = 'lazy';
     row.insertCell().append(photo);
-    for (const value of [item.name,item.sku,$('category').options[item.category-1]?.text,'$'+item.price,item.quantity ?? '—']) row.insertCell().textContent = value;
+    for (const value of [item.name,item.sku,collectionDefs.find(g=>g.id===item.category)?.name || 'غير مصنّف','$'+item.price,item.quantity ?? '—']) row.insertCell().textContent = value;
     const edit = document.createElement('button');
     edit.textContent = 'تعديل';
     edit.setAttribute('aria-label','تعديل '+item.name);
@@ -586,7 +590,7 @@ function applyProduct() {
     return [[val('color-name'),val('color-value')],sizes.length ? sizes : null,row.querySelector('img').getAttribute('src') || ''];
   });
   if (variants.some(([,sizes]) => sizes?.some(size => size !== 'One Size' && !/^[0-9٠-٩۰-۹]+$/.test(size)))) return status('اكتبي القياسات بالأرقام أو «قياس موحّد».');
-  const product = {sku,nameEn:$('nameEn').value.trim(),descriptionEn:$('descriptionEn').value.trim(),name:$('name').value.trim(),category:Number($('category').value),description:$('description').value.trim(),price:Number($('price').value),quantity:$('quantity').value === '' ? null : Number($('quantity').value),temporary:$('temporary').checked,image,variants};
+  const product = {sku,collectionIds:Array.from($('product-collections').querySelectorAll('input:checked')).map(i=>Number(i.value)),nameEn:$('nameEn').value.trim(),descriptionEn:$('descriptionEn').value.trim(),name:$('name').value.trim(),category:Number($('category').value),description:$('description').value.trim(),price:Number($('price').value),quantity:$('quantity').value === '' ? null : Number($('quantity').value),temporary:$('temporary').checked,image,variants};
   if (!product.name || variants.some(([color]) => !color[0])) return status('أدخلي اسم القطعة وأسماء الألوان.');
   const index = products.findIndex(p => p.sku === currentSku);
   if (index < 0) products.push(product);
@@ -805,13 +809,15 @@ async function loadState() {
   revision = state.revision;
   productsOnly = state.role === 'products';
   if (productsOnly) {
-    for (const button of document.querySelectorAll('.side [data-tab]:not([data-tab=products])')) button.hidden = true;
+    for (const button of document.querySelectorAll('.side [data-tab]:not([data-tab=products]):not([data-tab=collections])')) button.hidden = true;
     showView('products');
   } else {
     userTab.hidden = false;
     ordersTab.hidden = false;
     showView('pages');
   }
+  collectionDefs = state.draft.collections ?? collectionDefs;
+  refreshCollectionOptions();
   pages = state.draft.pages;
   products = state.draft.products ?? window.storeCatalog;
   publishedPages = state.publishedPages || [];
@@ -831,7 +837,7 @@ async function commit(action) {
     const response = await fetch('/api/admin/state', {
       method: 'PUT',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({action, revision, content: {pages, products}})
+      body: JSON.stringify({action, revision, content: {pages, products,collections:collectionDefs}})
     });
     if (response.status === 409) {
       status('تعدّلت المسودة من جلسة أخرى. حدّثي الصفحة قبل الحفظ.');
@@ -858,7 +864,7 @@ let excelModule;
 function loadExcelModule() {
   if (!excelModule) excelModule = new Promise((resolve,reject) => {
     const script = document.createElement('script');
-    script.src = '/assets/product-excel.js';
+    script.src = '/assets/product-excel.js?v=collections-1';
     script.onload = () => resolve(window.productExcel);
     script.onerror = () => { excelModule = null; script.remove(); reject(Error('تعذّر تحميل أدوات Excel.')); };
     document.head.append(script);
@@ -869,7 +875,7 @@ $('export-products').onclick = async () => {
   $('export-products').disabled = true;
   try {
     const excel = await loadExcelModule();
-    const buffer = await excel.exportProducts(products);
+    const buffer = await excel.exportProducts(products,collectionDefs);
     const url = URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
     const link = document.createElement('a');
     link.href = url;
@@ -888,7 +894,7 @@ $('excel-file').onchange = async event => {
   try {
     if (!/\.xlsx$/i.test(file.name) || file.size > 16000000) throw Error('اختاري ملف xlsx بحجم أقل من 16 MB.');
     const excel = await loadExcelModule();
-    const result = await excel.importProducts(await file.arrayBuffer(),products);
+    const result = await excel.importProducts(await file.arrayBuffer(),products,collectionDefs);
     if (!confirm('استيراد ' + result.count + ' منتج للمراجعة قبل الحفظ والنشر؟')) return;
     products = result.products;
     listProducts();
@@ -896,4 +902,56 @@ $('excel-file').onchange = async event => {
   } catch (error) { status(error.message || 'تعذّر الاستيراد.'); }
   finally { $('import-products').disabled = false; event.target.value = ''; }
 };
+
+function refreshCollectionOptions(){
+  const old=$('category').value;
+  $('category').replaceChildren(new Option('غير مصنّف','0'),...collectionDefs.map(g=>new Option(g.name,String(g.id))));
+  if(Array.from($('category').options).some(o=>o.value===old))$('category').value=old;
+}
+function renderProductCollections(product){
+  $('product-collections').replaceChildren(...collectionDefs.map(g=>{
+    const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=g.id;input.checked=product?.collectionIds?.includes(g.id)||false;label.append(input,document.createTextNode(g.name));return label;
+  }));
+}
+let editingCollection=null;
+let collectionSelected=new Set();
+function listCollections(){
+  if(!products)return;
+  $('collection-list').replaceChildren(...collectionDefs.map(g=>{
+    const panel=document.createElement('div');panel.className='panel collection-summary';
+    const text=document.createElement('div'),name=document.createElement('strong'),detail=document.createElement('small');name.textContent=g.name;detail.textContent=(g.type==='collection'?'مجموعة':'فئة')+' · '+products.filter(p=>p.category===g.id||p.collectionIds?.includes(g.id)).length+' قطعة';text.append(name,detail);
+    const button=document.createElement('button');button.textContent='تعديل '+g.name;button.onclick=()=>editCollection(g.id);panel.append(text,button);return panel;
+  }));
+}
+function editCollection(id){
+ const g=collectionDefs.find(g=>g.id===id);editingCollection=g?.id??null;
+ $('collection-name').value=g?.name||'';$('collection-name-en').value=g?.nameEn||'';$('collection-type').value=g?.type||'collection';$('collection-search').value='';
+ collectionSelected=new Set(g?products.filter(p=>p.category===id||p.collectionIds?.includes(id)).map(p=>p.sku):[]);
+ $('collection-form-title').textContent=g?'تعديل '+g.name:'فئة أو مجموعة جديدة';$('collection-form').hidden=false;renderCollectionItems();$('collection-name').focus();$('collection-form').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function renderCollectionItems(){
+ const query=$('collection-search').value.trim().toLowerCase();
+ const visible=products.filter(p=>[p.name,p.sku].some(v=>v.toLowerCase().includes(query)));
+ $('collection-items').replaceChildren(...visible.map(p=>{
+  const label=document.createElement('label');label.className='collection-choice';label.dataset.sku=p.sku;
+  const input=document.createElement('input');input.type='checkbox';input.checked=collectionSelected.has(p.sku);input.onchange=()=>{input.checked?collectionSelected.add(p.sku):collectionSelected.delete(p.sku);updateCollectionCount();};
+  const img=document.createElement('img');img.src=p.image;img.alt='';img.loading='lazy';const text=document.createElement('span');text.textContent=p.name+' · '+p.sku;label.append(input,img,text);return label;
+ }));updateCollectionCount();
+}
+function updateCollectionCount(){$('collection-selected-count').textContent=collectionSelected.size+' قطعة محدّدة';}
+$('new-collection').onclick=()=>editCollection(null);
+$('collection-cancel').onclick=()=>{$('collection-form').hidden=true;};
+$('collection-search').oninput=renderCollectionItems;
+for(const [id,selected] of [['collection-select-all',true],['collection-clear',false]])$(id).onclick=()=>{for(const label of $('collection-items').children){selected?collectionSelected.add(label.dataset.sku):collectionSelected.delete(label.dataset.sku);}renderCollectionItems();};
+$('collection-form').onsubmit=async event=>{
+ event.preventDefault();if(!$('collection-form').reportValidity())return;
+ const id=editingCollection??Math.max(0,...collectionDefs.map(g=>g.id))+1;
+ const group={id,name:$('collection-name').value.trim(),nameEn:$('collection-name-en').value.trim(),type:$('collection-type').value};if(!group.name)return;
+ if(editingCollection===null)collectionDefs.push(group);else collectionDefs=collectionDefs.map(g=>g.id===id?group:g);
+ products=products.map(p=>{const selected=collectionSelected.has(p.sku);const ids=new Set(p.collectionIds||[]);selected?ids.add(id):ids.delete(id);return {...p,category:selected&&group.type==='category'?id:!selected&&p.category===id?0:p.category,collectionIds:[...ids]};});
+ editingCollection=id;refreshCollectionOptions();listCollections();listProducts();
+ const before=revision;$('collection-submit').disabled=true;
+ try{await commit('publish');if(revision!==before)$('collection-form').hidden=true;}finally{$('collection-submit').disabled=false;}
+};
+
 loadState().catch(() => status('تعذّر تحميل المسودة. أعيدي فتح اللوحة.'));

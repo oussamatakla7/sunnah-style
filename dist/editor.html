@@ -57,12 +57,13 @@ tbody tr:nth-child(odd){background:#f8fafb}.table-photo{width:42px;height:42px;o
   #page-rows td:first-child,#product-rows td:nth-child(2){font-weight:700}.table-photo{width:60px;height:60px}
   #page-actions,#product-actions,#menu-actions{width:100%}#actions{display:flex;flex-wrap:nowrap}#actions button{flex:1}
 }
+.collection-items{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;max-height:420px;overflow:auto}.collection-choice{display:flex;align-items:center;gap:.65rem;padding:.7rem;border:1px solid #d9dfe1;cursor:pointer}.collection-choice img{width:48px;height:56px;object-fit:cover}.collection-choice input{width:20px!important;min-height:20px!important}.collection-choice span{overflow-wrap:anywhere}.collection-summary{display:flex;align-items:center;justify-content:space-between;gap:1rem}.collection-summary small{display:block}#product-collections label{display:flex;align-items:center;gap:.5rem}@media(max-width:600px){.collection-items{grid-template-columns:1fr}.collection-summary{align-items:flex-start}}
 </style>
 </head>
 <body>
 <header class="top"><strong>لوحة سنّة ستايل</strong><div class="row"><a href="/" target="_blank" rel="noopener">عرض المتجر</a><form method="post" action="/admin-logout"><button>تسجيل الخروج</button></form></div></header>
 <div class="shell">
-<nav class="side" aria-label="إدارة المتجر"><button type="button" data-tab="pages" aria-current="page">▤ الصفحات</button><button type="button" data-tab="products">▦ المنتجات</button><button type="button" data-tab="layout">▤ الهيدر والفوتر</button></nav>
+<nav class="side" aria-label="إدارة المتجر"><button type="button" data-tab="pages" aria-current="page">▤ الصفحات</button><button type="button" data-tab="products">▦ المنتجات</button><button type="button" data-tab="collections">الفئات والمجموعات</button><button type="button" data-tab="layout">▤ الهيدر والفوتر</button></nav>
 <main>
 <p id="status" role="status"></p>
 <section id="orders" hidden>
@@ -100,6 +101,18 @@ tbody tr:nth-child(odd){background:#f8fafb}.table-photo{width:42px;height:42px;o
   <div class="row spread view-title"><input id="product" type="hidden"><input id="product-search" type="search" aria-label="بحث بالمنتجات" placeholder="ابحثي بالاسم أو الرمز"><small id="product-count"></small><div id="list-actions" class="row"></div></div>
   <div class="table-wrap"><table><thead><tr><th scope="col">الصورة</th><th scope="col">المنتج</th><th scope="col">الرمز</th><th scope="col">الفئة</th><th scope="col">السعر</th><th scope="col">الكمية</th><th scope="col">الإجراء</th></tr></thead><tbody id="product-rows"></tbody></table></div>
 </section>
+<section id="collections" hidden>
+<div class="row spread view-title"><h1>الفئات والمجموعات</h1><button id="new-collection" class="primary">إضافة فئة أو مجموعة</button></div>
+<p>اختاري القطع لكل مجموعة. يمكن إضافة القطعة إلى أكثر من مجموعة.</p>
+<div id="collection-list" class="stack"></div><div id="collection-list-actions" class="row"></div>
+<form id="collection-form" class="panel stack" hidden>
+<h2 id="collection-form-title">مجموعة جديدة</h2>
+<div class="fields"><label>الاسم بالعربي<input id="collection-name" maxlength="120" required></label><label>English name<input id="collection-name-en" required maxlength="120" dir="ltr"></label><label>النوع<select id="collection-type"><option value="collection">مجموعة / Collection</option><option value="category">فئة / Category</option></select></label></div>
+<label>بحث لاختيار القطع<input id="collection-search" type="search" placeholder="ابحثي بالاسم أو الرمز"></label>
+<div class="row"><button id="collection-select-all" type="button">تحديد النتائج</button><button id="collection-clear" type="button">إلغاء تحديد النتائج</button><span id="collection-selected-count"></span></div>
+<div id="collection-items" class="collection-items"></div>
+<div class="row"><button id="collection-submit" class="primary">حفظ المجموعة ونشرها</button><button id="collection-cancel" type="button">إلغاء</button></div>
+</form></section>
 <section id="product-editor" hidden>
   <div class="row view-title"><button data-tab="products">كل المنتجات</button><h1 id="product-title">تعديل المنتج</h1></div>
   <form id="product-form" class="product-layout">
@@ -111,7 +124,7 @@ tbody tr:nth-child(odd){background:#f8fafb}.table-photo{width:42px;height:42px;o
     <aside class="stack">
       <div class="panel"><h2>النشر</h2><div id="product-actions" class="row"></div><p id="product-feedback" role="status"></p><button type="submit" class="primary">حفظ المنتج ونشره</button><button type="button" id="delete" class="danger">حذف المنتج</button></div>
       <div class="panel"><label>الفئة<select id="category"><option value="1">فساتين سهرة</option><option value="2">فساتين يومية</option><option value="3">أطقم رياضية</option><option value="4">حقائب</option><option value="5">تشكيلة الشتاء / Winter Collection</option></select></label></div>
-      <div class="panel"><h2>صورة المنتج</h2><img id="thumb" alt="صورة المنتج" hidden><label>رفع صورة<input id="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" title="حتى 32 MB للصورة، تُضغط تلقائيًا إلى 150 KB"></label></div>
+      <div class="panel"><h2>المجموعات</h2><div id="product-collections"></div></div><div class="panel"><h2>صورة المنتج</h2><img id="thumb" alt="صورة المنتج" hidden><label>رفع صورة<input id="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" title="حتى 32 MB للصورة، تُضغط تلقائيًا إلى 150 KB"></label></div>
     </aside>
   </form>
 </section>

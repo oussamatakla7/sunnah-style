@@ -43,7 +43,12 @@ const translations = {
 };
 const localize = text => english ? window.storeLanguage?.translate(text) ?? translations[text] ?? text : text;
 const englishNames = ["Plain zip dress","Designed zip dress","Orange evening dress","Evening dress with bodice detail","Evening dress without chiffon","Chiffon evening dress","Plain dress with bodice detail","Flared chiffon dress","Loose everyday dress","Bow dress","Button-front dress","Button dress with detailing","Gathered dress with sleeves","Sport skirt and jacket set"];
-let categories = ['الكل', 'فساتين سهرة', 'فساتين يومية', 'أطقم رياضية', 'حقائب', 'تشكيلة الشتاء'].map(localize);
+const baseCollectionDefs = [{id:1,name:'فساتين سهرة',nameEn:'Evening dresses',type:'category'},{id:2,name:'فساتين يومية',nameEn:'Everyday dresses',type:'category'},{id:3,name:'أطقم رياضية',nameEn:'Sportswear sets',type:'category'},{id:4,name:'حقائب',nameEn:'Bags',type:'category'},{id:5,name:'تشكيلة الشتاء',nameEn:'Winter Collection',type:'collection'}];
+const collectionDefs = window.storeCollections || baseCollectionDefs;
+const collectionLabel = group => english ? group.nameEn || localize(group.name) : group.name;
+const collectionLabels = () => collectionDefs.reduce((labels,g)=>{labels[g.id]=collectionLabel(g);return labels;},[localize('الكل')]);
+const belongsToCollection = (product,id) => !id || product.category===id || product.collectionIds?.includes(id);
+let categories = collectionLabels();
 let catalog = window.storeCatalog.map(product => english ? {...product, name:product.nameEn || localize(product.name), description:product.descriptionEn || localize(product.description)} : product);
 const $ = id => document.getElementById(id);
 const products = $('products');
@@ -54,7 +59,7 @@ const whatsapp = 'https://wa.me/96176089416';
 const storageKey = 'sunnah-style-bag';
 const genericSize = 'يُحدّد عبر واتساب';
 const requestedCategory = Number(new URLSearchParams(location.search).get('category'));
-let activeCategory = Number.isInteger(requestedCategory) && requestedCategory >= 1 && requestedCategory < categories.length ? requestedCategory : 0;
+let activeCategory = Number.isInteger(requestedCategory) && requestedCategory >= 1 && collectionDefs.some(g=>g.id===requestedCategory) ? requestedCategory : 0;
 let toastTimer;
 let bag = readBag();
 
@@ -76,12 +81,13 @@ function readBag() {
 function saveBag() {
   try { localStorage.setItem(storageKey, JSON.stringify(bag)); } catch {}
   $('count').textContent = bag.reduce((sum, item) => sum + item.quantity, 0);
+  window.dispatchEvent(new Event('sunnah-bag-change'));
 }
 
 function renderCatalog() {
   const query = search.value.trim().toLowerCase();
   const visible = catalog.filter(product =>
-    (!activeCategory || product.category === activeCategory)
+    belongsToCollection(product,activeCategory)
     && [product.name, product.sku, categories[product.category], ...product.variants.flatMap(([color]) => [color[0], localize(color[0])])]
       .some(value => value.toLowerCase().includes(query))
   );
@@ -174,7 +180,7 @@ function showProduct(product) {
   $('detail-body').innerHTML = `
     <div class="detail-media"><img class="detail-photo" src="${escapeHtml(product.image)}" alt="" width="384" height="384"><div id="detail-thumbnails" class="detail-thumbnails" aria-label="صور القطعة"></div></div>
     <div class="detail-copy">
-    <p class="detail-meta">${categories[product.category]} · <bdi>${product.sku}</bdi></p>
+    <p class="detail-meta">${categories[product.category] || (english ? 'Collection' : 'المجموعة')} · <bdi>${product.sku}</bdi></p>
     <h1 id="detail-title">${escapeHtml(product.name)}</h1>
     <p class="item-price"><bdi>${money(product.price)}</bdi></p>
     <p>${localize('نؤكّد السعر والتوفّر عبر واتساب.')}</p>
@@ -392,9 +398,29 @@ window.storeApplyLanguage = lang => {
   english = lang === 'en';
   totalLabel = english ? 'Estimated total' : 'المجموع التقديري';
   catalog = window.storeCatalog.map(product => english ? {...product,name:product.nameEn || localize(product.name),description:product.descriptionEn || localize(product.description)} : product);
-  categories = ['الكل','فساتين سهرة','فساتين يومية','أطقم رياضية','حقائب','تشكيلة الشتاء'].map(localize);
+  categories = collectionLabels();
   if(categoriesPanel){for(const button of categoriesPanel.children)button.textContent=categories[Number(button.dataset.category)];renderCatalog();}
   if($('featured-products')) renderProducts($('featured-products'),catalog.filter(p=>['SSBM0001','SSBM0008','SSBM0011','SSBM0014'].includes(p.sku)).slice(0,4));
   if(document.querySelector('.product-page')){const p=catalog.find(p=>p.sku===new URLSearchParams(location.search).get('sku'));if(p)showProduct(p);}
   renderCart();
+  window.dispatchEvent(new Event('sunnah-language-change'));
+};
+
+window.sunnahStore = {
+ getProducts:()=>catalog,
+ getCollections:()=>collectionDefs.map(g=>({...g,label:collectionLabel(g)})),
+ belongsToCollection,
+ localize,
+ getBagCount:()=>bag.reduce((sum,item)=>sum+item.quantity,0),
+ openBag:()=>{renderCart();if(!cart.open)cart.showModal();},
+ addItem(sku,color,size){
+  const product=catalog.find(p=>p.sku===sku),variant=product?.variants[color];
+  if(!variant||!(variant[1]||[genericSize]).map(String).includes(String(size)))return {ok:false,error:english?'Choose a color and size.':'اختاري اللون والقياس.'};
+  const inBag=bag.filter(p=>p.sku===sku).reduce((sum,p)=>sum+p.quantity,0);
+  if(product.quantity!==null&&inBag>=product.quantity)return {ok:false,error:english?'The requested quantity is unavailable.':'الكمية المطلوبة غير متوفّرة.'};
+  const existing=bag.find(p=>p.sku===sku&&p.color===color&&p.size===String(size));
+  if(existing?.quantity>=99)return {ok:false,error:english?'Maximum quantity reached.':'وصلتِ إلى الحدّ الأقصى للكمية.'};
+  if(existing)existing.quantity++;else bag.push({sku,color,size:String(size),quantity:1});
+  saveBag();renderCart();return {ok:true};
+ }
 };

@@ -4,7 +4,7 @@ const productHeaders = ['رمز القطعة','الاسم','الفئة','الو�
 const variantHeaders = ['رمز القطعة','اسم اللون','درجة اللون','القياسات','صورة اللون'];
 const categories = ['فساتين سهرة','فساتين يومية','أطقم رياضية','حقائب','تشكيلة الشتاء'];
 
-export async function exportProducts(products) {
+export async function exportProducts(products,groups) {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet('المنتجات', {views:[{rightToLeft:true,state:'frozen',ySplit:1}]});
   const variants = book.addWorksheet('الألوان والقياسات', {views:[{rightToLeft:true,state:'frozen',ySplit:1}]});
@@ -22,7 +22,7 @@ export async function exportProducts(products) {
   sheet.addRow(productHeaders);
   variants.addRow(variantHeaders);
   for (const product of products) {
-    sheet.addRow([product.sku,product.name,categories[product.category-1],product.description,product.price,
+    sheet.addRow([product.sku,product.name,groups?.find(g=>g.id===product.category)?.name || categories[product.category-1] || String(product.category),product.description,product.price,
       product.quantity,product.temporary ? 'نعم' : 'لا',imageValue(product.image)]);
     for (const [color,sizes,image] of product.variants) {
       variants.addRow([product.sku,...color,(sizes || []).map(String).join('، '),imageValue(image || '')]);
@@ -37,7 +37,7 @@ export async function exportProducts(products) {
   return book.xlsx.writeBuffer();
 }
 
-export async function importProducts(buffer, existing) {
+export async function importProducts(buffer, existing,groups) {
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(buffer);
   const sheet = book.getWorksheet('المنتجات');
@@ -72,14 +72,15 @@ export async function importProducts(buffer, existing) {
     const sku = value(row,1).toUpperCase();
     const price = Number(value(row,5));
     const quantity = value(row,6) === '' ? null : Number(value(row,6));
-    const category = categories.indexOf(value(row,3)) + 1 || Number(value(row,3));
+    const category = groups?.find(g=>g.name===value(row,3))?.id ?? (categories.indexOf(value(row,3)) + 1 || Number(value(row,3)));
+    const allowed=groups?new Set([0,...groups.map(g=>g.id)]):new Set([1,2,3,4,5]);
     if (!/^[A-Z0-9_-]{1,80}$/.test(sku) || incoming.has(sku) || !value(row,2) || !value(row,5) ||
-        ![1,2,3,4,5].includes(category) || !Number.isFinite(price) || price < 0 ||
+        !allowed.has(category) || !Number.isFinite(price) || price < 0 ||
         (quantity !== null && (!Number.isSafeInteger(quantity) || quantity < 0)) ||
         !['نعم','لا'].includes(value(row,7))) throw Error('راجعي بيانات المنتج بالسطر ' + index + '.');
     const image = imageValue(value(row,8));
     if (!image) throw Error('صورة المنتج ناقصة بالسطر ' + index + '.');
-    incoming.set(sku,{sku,name:value(row,2),category,description:value(row,4),price,quantity,
+    incoming.set(sku,{...existing.find(p=>p.sku===sku),sku,name:value(row,2),category,description:value(row,4),price,quantity,
       temporary:value(row,7)==='نعم',image,variants:[]});
   });
   variants.eachRow((row,index) => {

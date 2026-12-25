@@ -2,6 +2,7 @@ const pagePaths = new Map([['/', 'index'], ['/index', 'index'], ['/index.html', 
   ['/shop', 'shop'], ['/shop.html', 'shop'], ['/contact', 'contact'], ['/contact.html', 'contact']]);
 const customPagePath = /^\/pages\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const isCustomPage = key => key.length <= 67 && customPagePath.test(key);
+const defaultCollections = [{id:1,name:'فساتين سهرة',nameEn:'Evening dresses',type:'category'},{id:2,name:'فساتين يومية',nameEn:'Everyday dresses',type:'category'},{id:3,name:'أطقم رياضية',nameEn:'Sportswear sets',type:'category'},{id:4,name:'حقائب',nameEn:'Bags',type:'category'},{id:5,name:'تشكيلة الشتاء',nameEn:'Winter Collection',type:'collection'}];
 const stateKey = 'store-state.json';
 const adminPaths = new Set(['/editor', '/editor.html', '/editor.js', '/api/admin/state', '/api/admin/users', '/api/admin/orders']);
 const noCache = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'};
@@ -14,6 +15,10 @@ async function getState(bucket) {
 }
 
 function validContent(content) {
+  const groups = content?.collections ?? defaultCollections;
+  if (!Array.isArray(groups) || groups.length > 200 || new Set(groups.map(x=>x?.id)).size !== groups.length ||
+      !groups.every(g=>g && Number.isSafeInteger(g.id) && g.id > 0 && g.id < 1000000 && typeof g.name === 'string' && g.name.trim() && g.name.length <= 120 && typeof g.nameEn === 'string' && g.nameEn.length <= 120 && ['category','collection'].includes(g.type))) return false;
+  const ids = new Set([0,...groups.map(g=>g.id)]);
   return content && content.pages && typeof content.pages === 'object' && !Array.isArray(content.pages) &&
     Object.keys(content.pages).every(key =>
     (['index', 'shop', 'contact', 'layout-header', 'layout-footer'].includes(key) || isCustomPage(key)) &&
@@ -22,7 +27,7 @@ function validContent(content) {
     new Set(content.products.map(item => item?.sku)).size === content.products.length &&
     content.products.every(item => item && /^[A-Z0-9_-]{1,80}$/.test(item.sku) &&
       typeof item.name === 'string' && item.name.trim() && typeof item.description === 'string' &&
-      [1, 2, 3, 4, 5].includes(item.category) && Number.isFinite(item.price) && item.price >= 0 &&
+      ids.has(item.category) && (item.collectionIds === undefined || (Array.isArray(item.collectionIds) && item.collectionIds.length <= 200 && item.collectionIds.every(id=>id > 0 && ids.has(id)))) && Number.isFinite(item.price) && item.price >= 0 &&
       (item.quantity === null || (Number.isSafeInteger(item.quantity) && item.quantity >= 0)) &&
       typeof item.image === 'string' && Array.isArray(item.variants) && item.variants.length > 0 &&
       item.variants.every(variant => Array.isArray(variant) && Array.isArray(variant[0]) &&
@@ -55,12 +60,13 @@ async function updateState(request, bucket, role) {
   if (!input || !['save', 'publish'].includes(input.action)) return json({error: 'invalid'}, 400);
   const {data, etag} = await getState(bucket);
   if (data.revision !== input.revision) return json({error: 'conflict'}, 409);
-  const content = role === 'products' ? {pages:data.draft.pages, products:input.content?.products} : input.content;
+  const collections = input.content?.collections ?? data.draft.collections ?? defaultCollections;
+  const content = role === 'products' ? {pages:data.draft.pages, products:input.content?.products, collections} : {...input.content,collections};
   if (!validContent(content)) return json({error: 'invalid'}, 400);
   const next = {
     revision: data.revision + 1,
     draft: content,
-    live: input.action === 'publish' ? (role === 'products' ? {pages:data.live.pages, products:content.products} : content) : data.live
+    live: input.action === 'publish' ? (role === 'products' ? {pages:data.live.pages, products:content.products,collections:content.collections} : content) : data.live
   };
   const written = await bucket.put(stateKey, JSON.stringify(next), {
     onlyIf: etag ? {etagMatches: etag} : {etagDoesNotMatch: '*'}
@@ -303,7 +309,7 @@ export default {
       if (path === '/api/admin/state' && request.method === 'PUT') return updateState(request, bucket, current.role);
       if (path === '/api/admin/state' && request.method === 'GET') {
         const {data} = await getState(bucket);
-        if (current.role === 'products') return json({revision:data.revision, role:current.role, draft:{pages:{}, products:data.draft.products}});
+        if (current.role === 'products') return json({revision:data.revision, role:current.role, draft:{pages:{}, products:data.draft.products,collections:data.draft.collections ?? defaultCollections}});
         return json({revision: data.revision, role:current.role, draft: data.draft, publishedPages: Object.keys(data.live.pages)});
       }
     }
@@ -319,7 +325,11 @@ export default {
           headers: {...noCache, 'Content-Type': 'text/html; charset=utf-8'}
         }) : asset(custom ? path : '/' + page + '.html');
         if (!response.ok) return response;
-        const rewrite = new HTMLRewriter().on('head', {element(node) { node.prepend('<script src="/assets/store-language.js?v=3"></script><link rel="stylesheet" href="/assets/store-language.css?v=8">', {html:true}); }});
+        const rewrite = new HTMLRewriter().on('head', {element(node) { node.prepend('<script src="/assets/store-language.js?v=4"></script><link rel="stylesheet" href="/assets/store-language.css?v=9">', {html:true}); }});
+        if (page === 'index') {
+          rewrite.on('section.hero', {element(node) { node.replace(new TextDecoder().decode(Uint8Array.from(atob(assets['/assets/boutique.html'].data),c=>c.charCodeAt(0))), {html:true}); }});
+          rewrite.on('head', {element(node) { node.append('<link rel="stylesheet" href="/assets/boutique.css?v=1"><script defer src="/assets/boutique.js?v=1"></script>', {html:true}); }});
+        }
         for (const part of ['header', 'footer']) {
           const fragment = pages['layout-' + part]?.slice('<!doctype html>'.length);
           if (fragment) rewrite.on(part === 'header' ? 'body > header.bar' : 'body > footer', {
@@ -329,7 +339,7 @@ export default {
         return rewrite.transform(response);
       }
       if (path === '/catalog.js' && data.live.products) return new Response(
-        'window.storeCatalog = ' + JSON.stringify(data.live.products.map(product => {
+        'window.storeCollections = ' + JSON.stringify(data.live.collections ?? defaultCollections) + ';window.storeCatalog = ' + JSON.stringify(data.live.products.map(product => {
           const versionImage = src => typeof src === 'string' && !src.startsWith('data:') && src ? src + (src.includes('?') ? '&' : '?') + 'imagev=150k' : src;
           return {...product,image:versionImage(product.image),variants:product.variants.map(variant => [variant[0],variant[1],versionImage(variant[2] || '')])};
         })) + ';', {
