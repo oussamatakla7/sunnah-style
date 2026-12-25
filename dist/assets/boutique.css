@@ -13,3 +13,7 @@
 .bq-tabs{scrollbar-width:none}.bq-tabs::-webkit-scrollbar{display:none}
 
 @media(max-width:760px){.boutique{padding-bottom:4.5rem}.boutique.bq-active-view .bq-bottom button{position:fixed;inset-inline-end:1rem;bottom:1rem;z-index:9;box-shadow:0 8px 24px #03272240}.boutique .bq-bottom p{max-width:100%}}
+
+.bq-hanging{transform-origin:top left;will-change:transform}.bq-leaving{z-index:0}
+
+.bq-hanging{transition:none}.bq-garment-name{height:3em;overflow:hidden}

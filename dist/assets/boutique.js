@@ -10,6 +10,7 @@
   const amount = value => '$' + Number(value).toLocaleString('en-US');
   let collection = store.getCollections().some(g=>g.id===1) ? 1 : 0, index = 0, color = 0, size = '', busy = false;
   let selectedSku = '', pointerX = null, suppressClickUntil = 0;
+  let sliding = false, slideEpoch = 0, slideAnimations = [];
   const products = () => store.getProducts().filter(p => store.belongsToCollection(p, collection));
   const product = () => products()[index];
   const genericSize = 'يُحدّد عبر واتساب';
@@ -23,7 +24,12 @@
     size = String(p?.variants[0]?.[1]?.[0] ?? genericSize);
   }
   function imageFor(p, variant = 0) { return p.variants[variant]?.[2] || p.image; }
-  function renderRoom() {
+  function renderRoom(direction = 0) {
+    const epoch = ++slideEpoch;
+    for (const animation of slideAnimations) animation.cancel();
+    slideAnimations = [];
+    for (const ghost of $('bq-rack').querySelectorAll('.bq-leaving')) ghost.remove();
+    sliding = false;
     const items = products();
     $('bq-prev').disabled = $('bq-next').disabled = items.length < 2;
     $('bq-position').textContent = items.length ? String(index + 1).padStart(2, '0') + ' / ' + String(items.length).padStart(2, '0') : '—';
@@ -32,15 +38,58 @@
       $('bq-rack').innerHTML = '<p class="bq-empty">' + t('لا توجد قطع في هذه المجموعة بعد. اختاري مجموعة أخرى.', 'No styles in this collection yet. Explore another collection.') + '</p>';
       return;
     }
-    const shown = new Set();
+    const rack = $('bq-rack');
+    const old = new Map(Array.from(rack.querySelectorAll('.bq-hanging')).map(node => [node.dataset.sku, {node, rect:node.getBoundingClientRect(), opacity:getComputedStyle(node).opacity}]));
+    const shown = new Set(), next = [];
     const slots = items.length === 1 ? [0] : items.length === 2 ? [0, 1] : [-1, 0, 1];
-    $('bq-rack').innerHTML = slots.map(offset => {
+    for (const offset of slots) {
       const n = (index + offset + items.length) % items.length;
-      if (shown.has(n)) return '';
+      if (shown.has(n)) continue;
       shown.add(n);
       const p = items[n], active = n === index;
-      return `<button type="button" class="bq-hanging bq-enter ${active ? 'is-active' : ''}" data-piece="${n}" aria-pressed="${active}" aria-label="${escape(t('اختاري ', 'Select ') + p.name)}">${hanger}<span class="bq-garment-frame"><img src="${escape(imageFor(p, active ? color : 0))}" alt="${escape(p.name)}" width="280" height="360" decoding="async"><span class="bq-price-tag">${amount(p.price)}</span></span><span class="bq-garment-name">${escape(p.name)}</span></button>`;
-    }).join('');
+      let node = old.get(p.sku)?.node;
+      if (!node) {
+        node = document.createElement('button');node.type = 'button';
+        node.innerHTML = `${hanger}<span class="bq-garment-frame"><img src="${escape(imageFor(p, active ? color : 0))}" alt="${escape(p.name)}" width="280" height="360" decoding="async"><span class="bq-price-tag">${amount(p.price)}</span></span><span class="bq-garment-name"></span>`;
+      }
+      node.className = 'bq-hanging' + (active ? ' is-active' : '');
+      node.dataset.piece = n;node.dataset.sku = p.sku;
+      node.setAttribute('aria-pressed', String(active));node.setAttribute('aria-label', t('اختاري ', 'Select ') + p.name);
+      node.querySelector('.bq-garment-name').textContent = p.name;
+      node.querySelector('img').alt = p.name;
+      if (active) node.querySelector('img').src = imageFor(p, color);
+      next.push(node);
+    }
+    rack.replaceChildren(...next);
+    if (!direction || !old.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    sliding = true;
+    $('bq-prev').disabled = $('bq-next').disabled = true;
+    const bounds = rack.getBoundingClientRect(), distance = bounds.width * .35;
+    const options = {duration:540,easing:'cubic-bezier(.22,.7,.22,1)',fill:'both'};
+    for (const node of next) {
+      const previous = old.get(node.dataset.sku), now = node.getBoundingClientRect(), style = getComputedStyle(node);
+      const target = style.transform === 'none' ? 'translate(0px,0px)' : style.transform;
+      const from = previous
+        ? {transform:`translate(${previous.rect.x-now.x}px,${previous.rect.y-now.y}px) scale(${previous.rect.width/now.width},${previous.rect.height/now.height}) ${target}`,opacity:previous.opacity}
+        : {transform:`translate(${direction*distance}px,0px) ${target}`,opacity:0};
+      slideAnimations.push(node.animate([from,{transform:target,opacity:style.opacity}],options));
+    }
+    const ghosts = [];
+    for (const [sku, previous] of old) {
+      if (next.some(node => node.dataset.sku === sku)) continue;
+      const ghost = previous.node;ghost.classList.add('bq-leaving');ghost.removeAttribute('data-piece');ghost.setAttribute('aria-hidden','true');ghost.tabIndex = -1;
+      Object.assign(ghost.style,{position:'absolute',left:previous.rect.x-bounds.x+'px',top:previous.rect.y-bounds.y+'px',width:previous.rect.width+'px',height:previous.rect.height+'px',transform:'none',pointerEvents:'none'});
+      rack.append(ghost);ghosts.push(ghost);
+      slideAnimations.push(ghost.animate([{transform:'translate(0px,0px)',opacity:previous.opacity},{transform:`translate(${-direction*distance}px,0px) scale(.9)`,opacity:0}],options));
+    }
+    const animations = [...slideAnimations];
+    Promise.all(animations.map(animation => animation.finished.catch(() => {}))).then(() => {
+      for (const ghost of ghosts) ghost.remove();
+      if (epoch !== slideEpoch) return;
+      for (const animation of animations) animation.cancel();
+      slideAnimations = [];sliding = false;
+      $('bq-prev').disabled = $('bq-next').disabled = products().length < 2;
+    });
   }
   function renderSizes() {
     const p = product();
@@ -77,9 +126,13 @@
   function updateBag() { $('bq-bag-count').textContent = store.getBagCount(); }
   function render() { renderTabs(); renderRoom(); renderPanel(); renderText(); }
   function choose(n) {
-    if (!products().length) return;
-    index = (n + products().length) % products().length;
-    resetSelection(); renderRoom(); renderPanel(); $('bq-feedback').textContent = '';
+    if (sliding || !products().length) return;
+    const count = products().length;
+    let delta = n - index;
+    if (delta > count / 2) delta -= count;
+    if (delta < -count / 2) delta += count;
+    index = (n + count) % count;
+    resetSelection(); renderRoom(Math.sign(delta)); renderPanel(); $('bq-feedback').textContent = '';
   }
 
   $('bq-collections').addEventListener('click', event => {
