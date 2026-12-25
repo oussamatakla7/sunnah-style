@@ -327,10 +327,10 @@ export default {
           headers: {...noCache, 'Content-Type': 'text/html; charset=utf-8'}
         }) : asset(custom ? path : '/' + page + '.html');
         if (!response.ok) return response;
-        const rewrite = new HTMLRewriter().on('head', {element(node) { node.prepend('<script src="/assets/arabic-text.js?v=1"></script><script src="/assets/store-language.js?v=5"></script><link rel="stylesheet" href="/assets/store-language.css?v=9">', {html:true}); }});
+        const rewrite = new HTMLRewriter().on('head', {element(node) { node.prepend('<script src="/assets/arabic-text.js?v=1"></script><script src="/assets/store-language.js?v=6"></script><link rel="stylesheet" href="/assets/store-language.css?v=10">', {html:true}); }});
         if (page === 'index') {
           rewrite.on('section.hero', {element(node) { node.replace(new TextDecoder().decode(Uint8Array.from(atob(assets['/assets/boutique.html'].data),c=>c.charCodeAt(0))), {html:true}); }});
-          rewrite.on('head', {element(node) { node.append('<link rel="stylesheet" href="/assets/boutique.css?v=2"><script defer src="/assets/boutique.js?v=2"></script>', {html:true}); }});
+          rewrite.on('head', {element(node) { node.append('<link rel="stylesheet" href="/assets/boutique.css?v=3"><script defer src="/assets/boutique.js?v=3"></script>', {html:true}); }});
         }
         for (const part of ['header', 'footer']) {
           const fragment = pages['layout-' + part]?.slice('<!doctype html>'.length);

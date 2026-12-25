@@ -7,7 +7,7 @@
   const en = () => document.documentElement.lang === 'en';
   const t = (ar, english) => en() ? english : ar;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-  const amount = value => '$' + Number(value).toLocaleString('en-US');
+  const amount = value => en() ? '$' + Number(value).toLocaleString('en-US') : Number(value).toLocaleString('en-US') + ' دولار';
   let collection = store.getCollections().some(g=>g.id===1) ? 1 : 0, index = 0, color = 0, size = '', busy = false;
   let selectedSku = '', pointerX = null, suppressClickUntil = 0;
   let sliding = false, slideEpoch = 0, slideAnimations = [];
@@ -32,7 +32,7 @@
     sliding = false;
     const items = products();
     $('bq-prev').disabled = $('bq-next').disabled = items.length < 2;
-    $('bq-position').textContent = items.length ? String(index + 1).padStart(2, '0') + ' / ' + String(items.length).padStart(2, '0') : '—';
+    $('bq-position').textContent = items.length ? String(index + 1).padStart(2, '0') + t(' من ', ' / ') + String(items.length).padStart(2, '0') : '—';
     $('bq-room').setAttribute('aria-busy', 'false');
     if (!items.length) {
       $('bq-rack').innerHTML = '<p class="bq-empty">' + t('لا توجد قطع في هذه المجموعة بعد. اختاري مجموعة أخرى.', 'No styles in this collection yet. Explore another collection.') + '</p>';
@@ -41,7 +41,7 @@
     const rack = $('bq-rack');
     const old = new Map(Array.from(rack.querySelectorAll('.bq-hanging')).map(node => [node.dataset.sku, {node, rect:node.getBoundingClientRect(), opacity:getComputedStyle(node).opacity}]));
     const shown = new Set(), next = [];
-    const slots = items.length === 1 ? [0] : items.length === 2 ? [0, 1] : [-1, 0, 1];
+    const slots = items.length === 1 ? [0] : items.length === 2 ? (en() ? [0,1] : [1,0]) : (en() ? [-1,0,1] : [1,0,-1]);
     for (const offset of slots) {
       const n = (index + offset + items.length) % items.length;
       if (shown.has(n)) continue;
@@ -56,6 +56,7 @@
       node.dataset.piece = n;node.dataset.sku = p.sku;
       node.setAttribute('aria-pressed', String(active));node.setAttribute('aria-label', t('اختاري ', 'Select ') + p.name);
       node.querySelector('.bq-garment-name').textContent = p.name;
+      node.querySelector('.bq-price-tag').textContent = amount(p.price);
       node.querySelector('img').alt = p.name;
       if (active) node.querySelector('img').src = imageFor(p, color);
       next.push(node);
@@ -112,6 +113,9 @@
     $('bq-collections').setAttribute('aria-label', t('مجموعات البوتيك', 'Boutique collections'));
   }
   function renderText() {
+    root.querySelector('.bq-eyebrow').textContent = t('سنة ستايل · بلمسة منى', 'SUNNAH STYLE · BY MONA');
+    root.querySelector('.bq-wall-mark > span').textContent = t('س','S');
+    root.querySelector('.bq-wall-mark small').textContent = t('سنة ستايل','SUNNAH STYLE');
     $('bq-title').textContent = t('أهلاً بكِ في بوتيك منى', 'Step inside Mona’s boutique');
     $('bq-intro').textContent = t('اختاري قطعتك المفضّلة، ونسّقي إطلالتك على ذوقك.', 'Discover your favourite pieces. Make the look your own.');
     $('bq-prev').textContent = t('السابق', 'Previous');

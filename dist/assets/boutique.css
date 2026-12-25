@@ -17,3 +17,5 @@
 .bq-hanging{transform-origin:top left;will-change:transform}.bq-leaving{z-index:0}
 
 .bq-hanging{transition:none}.bq-garment-name{height:3em;overflow:hidden}
+
+.boutique .bq-heading .bq-eyebrow{text-align:center!important;width:100%;margin-inline:auto}.boutique .bq-layout,.boutique .bq-rack,.boutique .bq-room-controls{direction:inherit}.boutique .bq-garment-name{direction:inherit}.boutique .bq-price-tag{right:auto;inset-inline-end:8px}html[lang=ar] .boutique .bq-eyebrow{letter-spacing:0;font-family:var(--body);font-size:.9rem}html[lang=ar] .bq-wall-mark small{letter-spacing:0;font-family:var(--body);font-size:10px}@media(max-width:760px){.boutique .bq-price-tag{inset-inline-end:5px}}

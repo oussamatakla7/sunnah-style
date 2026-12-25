@@ -1,7 +1,7 @@
 let english = document.documentElement.lang === 'en';
 const sizeLabel = value => value === 'One Size' ? (english ? 'One size' : 'قياس موحّد') : localize(String(value));
 const escapeHtml = value => String(value ?? "").replace(/[&<>"\x27]/g, char => "&#" + char.charCodeAt(0) + ";");
-const money = amount => '$' + amount.toLocaleString('en-US');
+const money = amount => english ? '$' + amount.toLocaleString('en-US') : amount.toLocaleString('en-US') + ' دولار';
 let totalLabel = english ? 'Estimated total' : 'المجموع التقديري';
 const translations = {
   "الكل": "All",
@@ -41,15 +41,15 @@ const translations = {
   "نؤكّد السعر والتوفّر عبر واتساب قبل الدفع.": "We confirm the price and availability on WhatsApp before payment.",
   "يُحدّد عبر واتساب": "Confirm on WhatsApp"
 };
-const localize = text => english ? window.storeLanguage?.translate(text) ?? translations[text] ?? text : text;
+const localize = text => english ? window.storeLanguage?.translate(text) ?? translations[text] ?? text : window.storeLanguage?.toArabic(text) ?? text;
 const englishNames = ["Plain zip dress","Designed zip dress","Orange evening dress","Evening dress with bodice detail","Evening dress without chiffon","Chiffon evening dress","Plain dress with bodice detail","Flared chiffon dress","Loose everyday dress","Bow dress","Button-front dress","Button dress with detailing","Gathered dress with sleeves","Sport skirt and jacket set"];
 const baseCollectionDefs = [{id:1,name:'فساتين سهرة',nameEn:'Evening dresses',type:'category'},{id:2,name:'فساتين يومية',nameEn:'Everyday dresses',type:'category'},{id:3,name:'أطقم رياضية',nameEn:'Sportswear sets',type:'category'},{id:4,name:'حقائب',nameEn:'Bags',type:'category'},{id:5,name:'تشكيلة الشتاء',nameEn:'Winter Collection',type:'collection'}];
 const collectionDefs = window.storeCollections || baseCollectionDefs;
-const collectionLabel = group => english ? group.nameEn || localize(group.name) : group.name;
+const collectionLabel = group => english ? group.nameEn || localize(group.name) : localize(group.name);
 const collectionLabels = () => collectionDefs.reduce((labels,g)=>{labels[g.id]=collectionLabel(g);return labels;},[localize('الكل')]);
 const belongsToCollection = (product,id) => !id || product.category===id || product.collectionIds?.includes(id);
 let categories = collectionLabels();
-let catalog = window.storeCatalog.map(product => english ? {...product, name:product.nameEn || localize(product.name), description:product.descriptionEn || localize(product.description)} : product);
+let catalog = window.storeCatalog.map(product => english ? {...product, name:product.nameEn || localize(product.name), description:product.descriptionEn || localize(product.description)} : {...product,name:localize(product.name),description:localize(product.description)});
 const $ = id => document.getElementById(id);
 const products = $('products');
 const categoriesPanel = $('categories');
@@ -154,18 +154,17 @@ async function sendWhatsAppOrder(form, items) {
     if (!response.ok) throw Error();
     const order = await response.json();
     const orderLines = order.items.flatMap(item => [
-      `• ${localize(item.name)} (${item.sku})`,
+      `• ${catalog.find(p=>p.sku===item.sku)?.name || localize(item.name)} (${item.sku})`,
       `  ${localize('اللون')}: ${localize(item.color)} | ${localize('القياس')}: ${sizeLabel(item.size)} | ${english ? 'Quantity' : 'الكمية'}: ${item.quantity}`,
       `  ${money(item.unitCents / 100)} × ${item.quantity} = ${money(item.unitCents * item.quantity / 100)}`
     ]);
-    const deliveryLines = ['معلومات التوصيل', 'الاسم: ' + delivery.customer, 'الهاتف: ' + delivery.phone,
-      'المنطقة: ' + delivery.area, 'العنوان: ' + delivery.address];
+    const deliveryLines = [localize('معلومات التوصيل'), (english ? 'Name: ' : 'الاسم: ') + delivery.customer, (english ? 'Phone: ' : 'الهاتف: ') + delivery.phone, (english ? 'Area: ' : 'المنطقة: ') + delivery.area, (english ? 'Address: ' : 'العنوان: ') + delivery.address];
     if (delivery.notes) deliveryLines.push((english ? 'Notes: ' : 'ملاحظات: ') + delivery.notes);
-    const message = [english ? 'Assalamu alaikum Sunnah Style team, I would like to place this order.' : 'السلام عليكم فريق سنّة ستايل، حابّة أطلب هيدا الأوردر.',
+    const message = [english ? 'Assalamu alaikum Sunnah Style team, I would like to place this order.' : 'السلام عليكم فريق سنة ستايل، أرغب في تأكيد هذا الطلب.',
       (english ? 'Order number: ' : 'رقم الطلب: ') + order.id, '', english ? 'Order details' : 'تفاصيل الطلب', ...orderLines, totalLabel + ': ' + money(order.cents / 100),
       '', ...deliveryLines].join('\n');
     const link = document.createElement('a');
-    link.href = whatsapp + '?text=' + encodeURIComponent(message);
+    link.href = whatsapp + '?text=' + encodeURIComponent(window.sunnahPlainArabic ? window.sunnahPlainArabic(message) : message);
     link.textContent = 'افتحي واتساب لإرسال الرسالة';
     feedback.replaceChildren('انحفظ الطلب. ', link);
     submit.hidden = true;
@@ -342,7 +341,7 @@ $('cart-lines').addEventListener('click', event => {
   const selected = catalog.find(item => item.sku === bag[index].sku);
   const inBag = bag.filter(item => item.sku === selected.sku).reduce((sum, item) => sum + item.quantity, 0);
   if (action === "plus" && selected.quantity !== null && inBag >= selected.quantity) {
-    alert("الكمية المطلوبة غير متوفّرة.");
+    alert(localize("الكمية المطلوبة غير متوفّرة."));
     return;
   }
   bag[index].quantity += action === 'plus' ? 1 : -1;
@@ -397,7 +396,7 @@ if (document.querySelector('.product-page')) {
 window.storeApplyLanguage = lang => {
   english = lang === 'en';
   totalLabel = english ? 'Estimated total' : 'المجموع التقديري';
-  catalog = window.storeCatalog.map(product => english ? {...product,name:product.nameEn || localize(product.name),description:product.descriptionEn || localize(product.description)} : product);
+  catalog = window.storeCatalog.map(product => english ? {...product,name:product.nameEn || localize(product.name),description:product.descriptionEn || localize(product.description)} : {...product,name:localize(product.name),description:localize(product.description)});
   categories = collectionLabels();
   if(categoriesPanel){for(const button of categoriesPanel.children)button.textContent=categories[Number(button.dataset.category)];renderCatalog();}
   if($('featured-products')) renderProducts($('featured-products'),catalog.filter(p=>['SSBM0001','SSBM0008','SSBM0011','SSBM0014'].includes(p.sku)).slice(0,4));

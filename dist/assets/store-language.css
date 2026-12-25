@@ -8,3 +8,5 @@ header.bar nav{align-items:center}header.bar nav a,header.bar nav [data-language
 html[lang=en] header.bar{direction:ltr}html[lang=en] header.bar nav{direction:ltr}html[lang=en] header.bar nav a{direction:ltr}
 
 @media(min-width:921px){.home-sections .category-links{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}}
+
+html[lang=ar]{direction:rtl}html[lang=ar] body{direction:rtl;text-align:right}html[lang=en] body{direction:ltr;text-align:left}html[lang=ar] .wordmark{font-family:var(--body),Tahoma,sans-serif;letter-spacing:0}html[lang=ar] .wordmark small{letter-spacing:0}html[lang=ar] :is(.product-info,.detail-copy,.footer-links,.search input,.delivery-fields){text-align:right}html[lang=en] :is(.product-info,.detail-copy,.footer-links,.search input,.delivery-fields){text-align:left}html[lang=ar] .delivery-fields input[type=tel]{text-align:right}html[lang=en] .delivery-fields input[type=tel]{text-align:left}
